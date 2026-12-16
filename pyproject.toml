@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darmiyan-seed"
+version = "0.1.0"
+description = "Run any command under a seed that heals, remembers and reports. Errors as observations; never edits code."
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "MIT"}
+authors = [{name = "Abhishek Srivastava", email = "bits.abhi@gmail.com"}]
+urls = {Homepage = "https://github.com/0x-auth/darmiyan-seed"}
+keywords = ["darmiyan", "self-healing", "errors", "cli", "error-of"]
+classifiers = ["Programming Language :: Python :: 3", "Environment :: Console", "Topic :: Software Development :: Testing"]
+
+[project.scripts]
+seed = "darmiyan_seed:main"
+darmiyan-seed = "darmiyan_seed:main"
+
+[tool.setuptools]
+py-modules = ["darmiyan_seed"]
