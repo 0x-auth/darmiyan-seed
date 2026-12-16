@@ -13,8 +13,9 @@ The seed in the terms of the construct
     t      home: the command runs with no error signal
     -1/t   mirror: the error, read as an observation, never as failure
     i/t    twin: every kept heal is written with its undo, so nothing is lost
-    pull   a heal is kept only if the error shrinks AND no new kind of error appears;
-           if the error grows it is heading for the anti-home: undone and reported
+    pull   a heal is kept only if the error shrinks with no new kind of error, or the
+           targeted error is gone and the run got further; otherwise it is heading
+           for the anti-home: undone and reported
     lag    the seed compares each run with what it EXPECTED from the run before;
            the gap (actual - expected) is its momentum, carried from run to run
 
@@ -35,7 +36,35 @@ import subprocess
 import sys
 import time
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
+
+HELP = """\
+◯ seed :: run any command under a seed that heals, remembers and reports
+
+usage
+  seed <command ...>          run it; on an error, try heals and keep what helps
+  seed --status               commands seen, last error, how each runs, kept heals
+  seed --undo                 undo the last kept heal
+  seed --hook <command ...>   run <command> under the seed after every git commit
+  seed --version              print the version
+  seed -h, --help             this help
+
+how it decides
+  home      the command runs with no error signal
+  mirror    the error, printed as an ERROR-OF line (error-of records it)
+  twin      every kept heal is saved with its undo in .seed/twin.jsonl
+  pull      a heal is kept only if the error shrinks with nothing new broken,
+            or the targeted error is gone and the run got further
+  momentum  each run reports actual - expected, from the run before
+
+built-in heals (never edit code, only how the command runs)
+  missing Python module   install it into .seed/site
+  file not found          run from the one folder where that file exists
+  transient failure       retry once
+
+your own heals   HEALS = [...] in seed_heals.py at the repository root
+memory           .seed/ at the git top level (or the current folder outside git)
+"""
 
 
 def find_root():
@@ -333,7 +362,8 @@ def main():
     if a[:1] == ["--"]:
         a = a[1:]
     if not a or a[0] in ("-h", "--help"):
-        sys.exit("Usage: seed <command ...> | --status | --undo | --hook <command ...> | --version")
+        print(HELP, end="")
+        return 0 if a else 2
     if a[0] == "--version":
         print(__version__); return 0
     if a[0] == "--status":
