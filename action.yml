@@ -1,0 +1,98 @@
+name: darmiyan seed
+description: Run a command under darmiyan seed. It heals what it can, never edits code, and reports every kept heal on the pull request.
+branding:
+  icon: refresh-cw
+  color: green
+inputs:
+  run:
+    description: One command with its arguments, for example "pytest -q" (for pipes or &&, wrap it in bash -c '...')
+    required: true
+  comment:
+    description: Comment on the pull request when the seed kept or refused a heal ("true" or "false")
+    default: "true"
+  version:
+    description: darmiyan-seed version to install (empty means latest)
+    default: ""
+  token:
+    description: Token used to comment; needs pull-requests write
+    default: ${{ github.token }}
+outputs:
+  exit-code:
+    description: Exit code of the command after healing
+    value: ${{ steps.seed.outputs.rc }}
+  heals:
+    description: Number of heals kept
+    value: ${{ steps.report.outputs.heals }}
+runs:
+  using: composite
+  steps:
+    - name: install darmiyan seed
+      shell: bash
+      env:
+        SEED_VERSION: ${{ inputs.version }}
+      run: python3 -m pip install -q "darmiyan-seed${SEED_VERSION:+==$SEED_VERSION}"
+    - name: run under the seed
+      id: seed
+      shell: bash
+      env:
+        SEED_CMD: ${{ inputs.run }}
+      run: |
+        set +e
+        # split like a shell would, so file arguments stay valid if the seed moves the folder
+        python3 -c 'import os, shlex; os.execvp("seed", ["seed"] + shlex.split(os.environ["SEED_CMD"]))' > .seed-out.txt 2>&1
+        rc=$?
+        cat .seed-out.txt
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+    - name: report
+      id: report
+      shell: python
+      env:
+        SEED_CMD: ${{ inputs.run }}
+        SEED_RC: ${{ steps.seed.outputs.rc }}
+        SEED_COMMENT: ${{ inputs.comment }}
+        SEED_TOKEN: ${{ inputs.token }}
+      run: |
+        import json, os, urllib.request
+        out = open(".seed-out.txt", encoding="utf-8", errors="replace").read()
+        kept = [json.loads(l) for l in open(".seed/twin.jsonl")] if os.path.exists(".seed/twin.jsonl") else []
+        obs = [json.loads(l[9:]) for l in out.splitlines() if l.startswith("ERROR-OF ")]
+        refused = [o for o in obs if str(o.get("outcome", "")).startswith("undone")]
+        unknown = [o for o in obs if o.get("class") == "Unknown"]
+        last = next((l for l in reversed(out.splitlines()) if l.startswith("◯ seed ::")), "")
+        rc, cmd = os.environ["SEED_RC"], os.environ["SEED_CMD"]
+        FIX = {"install missing module into .seed/site": "add `{p}` to your requirements",
+               "run from the folder where the file is": "run it from `{c}`, or fix the path in the code",
+               "retry a transient failure": "the failure was transient; nothing to change"}
+        md = ["### ◯ darmiyan seed", "", f"`{cmd}` finished with exit code **{rc}**.", ""]
+        if kept:
+            md += ["**Kept heals** (each with its undo)", "", "| heal | what | error | to fix it for good |", "|---|---|---|---|"]
+            for r in kept:
+                fix = FIX.get(r["heal"], "").format(p=(r.get("undo") or {}).get("pip", r["candidate"]), c=r["candidate"])
+                md.append(f"| {r['heal']} | `{r['candidate']}` | {r['error'][0]} → {r['error'][1]} | {fix} |")
+            md.append("")
+        if refused:
+            md += ["**Refused** (would have made it worse)", ""] + [f"- {o.get('observation')}" for o in refused] + [""]
+        if unknown and not kept:
+            md += ["No heal matched this error. It is reported, nothing was changed.", ""]
+        if last:
+            md += [f"`{last}`"]
+        text = "\n".join(md) + "\n"
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write(text)
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"heals={len(kept)}\n")
+        ev = json.load(open(os.environ["GITHUB_EVENT_PATH"])) if os.environ.get("GITHUB_EVENT_PATH") else {}
+        pr = (ev.get("pull_request") or {}).get("number")
+        if pr and os.environ.get("SEED_COMMENT") == "true" and (kept or refused):
+            req = urllib.request.Request(
+                f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/issues/{pr}/comments",
+                data=json.dumps({"body": text}).encode(), method="POST",
+                headers={"Authorization": f"Bearer {os.environ['SEED_TOKEN']}", "Accept": "application/vnd.github+json"})
+            try:
+                urllib.request.urlopen(req, timeout=30)
+                print("commented on pull request", pr)
+            except Exception as e:
+                print("::warning::could not comment on the pull request:", e)
+    - name: keep the exit code
+      shell: bash
+      run: exit ${{ steps.seed.outputs.rc }}
