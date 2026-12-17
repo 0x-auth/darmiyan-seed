@@ -28,3 +28,21 @@ How it decides
 Built-in heals: install a missing Python module into `.seed/site`; run from the one
 folder where a missing file actually is; retry a transient failure. Add your own as
 `HEALS = [...]` in `seed_heals.py` at the root. Standard library only.
+
+## In CI: the GitHub Action
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+steps:
+  - uses: actions/checkout@v4
+  - uses: 0x-auth/darmiyan-seed@v0
+    with:
+      run: pytest -q
+```
+
+The step runs your command under the seed. Every kept heal, and every heal refused because it
+would have made things worse, goes into the job summary and as a comment on the pull request,
+with what to change so the heal is no longer needed. The step's exit code is the command's
+exit code after healing. Outputs: `exit-code`, `heals`.
